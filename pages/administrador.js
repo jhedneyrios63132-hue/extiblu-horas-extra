@@ -5,7 +5,12 @@
  */
 import { Fragment, useEffect, useState } from 'react';
 import EncabezadoGlovanze from '../components/EncabezadoGlovanze';
-import { validarHoraSalida } from '../lib/reglasNegocio';
+import {
+  validarHoraSalida,
+  horaSalidaNormalDeLaFecha,
+  diaDeSemana,
+} from '../lib/reglasNegocio';
+import { esFestivo } from '../lib/festivosColombia';
 
 const BODEGAS = ['Bodega 222', 'Bodega 224', 'Bodega 230'];
 
@@ -76,7 +81,8 @@ function ResumenArea({ titulo, resumen }) {
         <TarjetaNumero etiqueta="Debía programarse" valor={resumen.totalDebiaProgramarse} />
         <TarjetaNumero etiqueta="Programados" valor={resumen.totalProgramados} color="#1e7e34" />
         <TarjetaNumero etiqueta="Faltantes" valor={resumen.totalFaltantes} color="#b3261e" />
-        <TarjetaNumero etiqueta="Alimentaciones" valor={resumen.totalAlimentaciones} color="#e37400" />
+        <TarjetaNumero etiqueta="🥪 Algos" valor={resumen.totalAlgos} color="#e37400" />
+        <TarjetaNumero etiqueta="🍱 Comidas" valor={resumen.totalComidas} color="#0b8043" />
       </div>
     </div>
   );
@@ -316,6 +322,25 @@ export default function Administrador() {
 
   const totalAlimentacionesConExtra = (datos ? datos.totalAlimentaciones : 0) + (Number(comidasOtrasAreas) || 0);
 
+  // Para explicar en pantalla con qué regla se calculó el día consultado:
+  // los lunes se sale a las 2:30 p.m. y el resto de la semana a las 3:00 p.m.
+  // Sábado, domingo y festivo no usan esa regla (todo el día es extra).
+  const esFinDeSemanaOFestivo = (() => {
+    try {
+      const dia = diaDeSemana(fecha);
+      return dia === 0 || dia === 6 || esFestivo(fecha);
+    } catch (e) {
+      return false;
+    }
+  })();
+  const horaSalidaNormalHoy = (() => {
+    try {
+      return horaSalidaNormalDeLaFecha(fecha);
+    } catch (e) {
+      return '15:00';
+    }
+  })();
+
   // Faltantes agrupados por área, ordenados por nombre y filtrados por el
   // buscador de esa sección. Las áreas salen en el mismo orden del maestro.
   const faltantesPorArea = (() => {
@@ -435,7 +460,11 @@ export default function Administrador() {
               <>
                 {' '}
                 {p.calculo.horasExtraTexto} extra
-                {p.calculo.tieneAlimentacion ? ' · con alimentación' : ' · sin alimentación'}
+                {p.calculo.tieneAlimentacion
+                  ? p.calculo.tipoAlimentacion === 'algo'
+                    ? ' · 🥪 lleva algo'
+                    : ' · 🍱 lleva comida'
+                  : ' · sin alimentación'}
               </>
             )}
           </div>
@@ -463,8 +492,14 @@ export default function Administrador() {
           </div>
 
           <h2 style={estilos.h2}>Alimentaciones a pedir</h2>
+          <p style={estilos.textoSecundario}>
+            {esFinDeSemanaOFestivo
+              ? 'Hoy no es día normal de trabajo: todo lo que se pide es comida (quien siga a las 12:30 p. m.).'
+              : `Hoy la salida normal es a las ${horaSalidaNormalHoy}. De 2h00 a 2h30 de extra se pide un algo; de ahí en adelante, comida.`}
+          </p>
           <div style={estilos.filaTarjetas}>
-            <TarjetaNumero etiqueta="Del área seleccionada" valor={datos.totalAlimentaciones} color="#e37400" />
+            <TarjetaNumero etiqueta="🥪 Algos" valor={datos.totalAlgos} color="#e37400" />
+            <TarjetaNumero etiqueta="🍱 Comidas" valor={datos.totalComidas} color="#0b8043" />
             <div style={estilos.tarjeta}>
               <label style={{ ...estilos.etiqueta, marginTop: 0 }}>+ Otras áreas</label>
               <input
@@ -475,16 +510,29 @@ export default function Administrador() {
                 onChange={(e) => setComidasOtrasAreas(e.target.value)}
               />
             </div>
-            <TarjetaNumero etiqueta="TOTAL a pedir" valor={totalAlimentacionesConExtra} color="#0b8043" />
+            <TarjetaNumero etiqueta="TOTAL a pedir" valor={totalAlimentacionesConExtra} color="#1a73e8" />
           </div>
 
-          {Object.keys(datos.alimentacionPorBodega).length > 0 && (
-            <p style={estilos.textoSecundario}>
-              Por Bodega:{' '}
-              {Object.entries(datos.alimentacionPorBodega)
-                .map(([bodega, cantidad]) => `${bodega || 'Sin bodega'}: ${cantidad}`)
-                .join(' · ')}
-            </p>
+          {(Object.keys(datos.algosPorBodega || {}).length > 0 ||
+            Object.keys(datos.comidasPorBodega || {}).length > 0) && (
+            <div style={estilos.textoSecundario}>
+              {Object.keys(datos.algosPorBodega || {}).length > 0 && (
+                <div>
+                  🥪 Algos por Bodega:{' '}
+                  {Object.entries(datos.algosPorBodega)
+                    .map(([nombreBodega, cantidad]) => `${nombreBodega || 'Sin bodega'}: ${cantidad}`)
+                    .join(' · ')}
+                </div>
+              )}
+              {Object.keys(datos.comidasPorBodega || {}).length > 0 && (
+                <div>
+                  🍱 Comidas por Bodega:{' '}
+                  {Object.entries(datos.comidasPorBodega)
+                    .map(([nombreBodega, cantidad]) => `${nombreBodega || 'Sin bodega'}: ${cantidad}`)
+                    .join(' · ')}
+                </div>
+              )}
+            </div>
           )}
 
           {/* Planeación: cuánta gente llega ese día, no solo cuántas comidas. */}
@@ -556,7 +604,13 @@ export default function Administrador() {
                   <li key={p.cedula}>
                     {p.nombre} ({p.area}) — {p.bodega || 'sin bodega'}
                     {p.calculo
-                      ? ` · ${p.calculo.horasExtraTexto || '—'}${p.calculo.tieneAlimentacion ? ' · ✅ con alimentación' : ''}`
+                      ? ` · ${p.calculo.horasExtraTexto || '—'}${
+                          p.calculo.tieneAlimentacion
+                            ? p.calculo.tipoAlimentacion === 'algo'
+                              ? ' · 🥪 algo'
+                              : ' · 🍱 comida'
+                            : ''
+                        }`
                       : ` · no asiste${p.motivo ? ` (${p.motivo})` : ''}`}
                   </li>
                 ))}
@@ -708,7 +762,9 @@ export default function Administrador() {
                               ? p.calculo.requiereRevisionManual
                                 ? '⚠️ Revisar'
                                 : p.calculo.tieneAlimentacion
-                                ? '✅ Sí'
+                                ? p.calculo.tipoAlimentacion === 'algo'
+                                  ? '🥪 Algo'
+                                  : '🍱 Comida'
                                 : 'No'
                               : '—'}
                           </td>

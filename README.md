@@ -110,3 +110,38 @@ las dos pantallas reales:
   alimentaciones a pedir, desglosadas por Bodega y por área).
 
 No se te pedirá ninguna otra credencial además de las de este documento.
+
+## Reglas de horas extra y alimentación (resumen)
+
+La lógica vive en `lib/reglasNegocio.js` y está cubierta por pruebas. Ningún
+número de aquí se cambia sin confirmarlo antes.
+
+**Entre semana**
+
+| Día | Hora normal de salida |
+|---|---|
+| Lunes | 2:30 p. m. |
+| Martes a viernes | 3:00 p. m. |
+
+Las horas extra se cuentan desde esa hora hasta la hora efectiva de salida
+(si no hay hora real registrada, se asume la programación general hasta las
+6:00 p. m.).
+
+| Horas extra | Qué se pide |
+|---|---|
+| Menos de 2h00 | Nada |
+| De 2h00 a 2h30 (inclusive) | **Algo** (refrigerio) |
+| Más de 2h30 | **Comida** |
+
+**Sábado, domingo y festivo**
+
+No son días normales de trabajo: todo lo del día es extra y se cuenta desde
+las 6:00 a. m. No se dividen en algo y comida — lo que se pide siempre es
+**comida**, y se asigna a quien siga presente a las 12:30 p. m. (por eso
+quien sale a las 12:00 no lleva). Los festivos colombianos se reconocen
+solos (`lib/festivosColombia.js`), incluida la Ley Emiliani.
+
+**Validación de la hora de salida**
+
+La jornada entra a las 6:00 a. m., así que no se acepta ninguna hora de
+salida anterior a esa. No hay tope por arriba.

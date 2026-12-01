@@ -1,18 +1,21 @@
 /**
- * Checklist de entrega de comidas — para el día de entrega, se escribe la
- * cédula de cada persona a la que se le entrega la comida y la herramienta
- * la busca sola en la lista de esa Fecha+Bodega y la tacha. Si la cédula no
- * está en esa lista, queda registrada aparte en "No programados" (puede ser
- * de otra área, otro día, u otra Bodega). También se puede marcar tocando
- * el nombre directamente en la lista, como respaldo.
+ * Checklist de entrega de comidas.
+ *
+ * Se escribe la cédula de cada persona a la que se le entrega la comida y la
+ * herramienta la busca sola en la lista del día y la tacha.
+ *
+ * Cambios del 2026-11-28, pedidos por la usuaria:
+ * - La lista YA NO se separa por Bodega: sale toda la gente del día junta, y
+ *   la Bodega de cada quien queda como una etiqueta al lado del nombre.
+ * - Si la cédula no está en la programación del día, se muestra una ALERTA
+ *   roja bien visible, pero la entrega igual queda registrada abajo en
+ *   "No programados" — porque a esa persona sí se le entregó la comida.
  *
  * No se guarda en ningún lado (confirmado con la usuaria): es solo para el
  * momento de la entrega.
  */
 import { useEffect, useRef, useState } from 'react';
 import EncabezadoGlovanze from '../components/EncabezadoGlovanze';
-
-const BODEGAS = ['Bodega 222', 'Bodega 224', 'Bodega 230'];
 
 function hoyISO() {
   const ahora = new Date();
@@ -24,7 +27,6 @@ function hoyISO() {
 
 export default function ChecklistComidas() {
   const [fecha, setFecha] = useState(hoyISO());
-  const [bodega, setBodega] = useState('');
   const [datos, setDatos] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
@@ -46,16 +48,11 @@ export default function ChecklistComidas() {
     setEntradaCedula('');
     setMensajeEntrada(null);
 
-    if (!bodega) {
-      setDatos(null);
-      return;
-    }
-
     let cancelado = false;
     setCargando(true);
     setError('');
 
-    fetch(`/api/checklist-comidas?fecha=${encodeURIComponent(fecha)}&bodega=${encodeURIComponent(bodega)}`)
+    fetch(`/api/checklist-comidas?fecha=${encodeURIComponent(fecha)}`)
       .then((r) => r.json())
       .then((json) => {
         if (cancelado) return;
@@ -76,7 +73,7 @@ export default function ChecklistComidas() {
     return () => {
       cancelado = true;
     };
-  }, [fecha, bodega]);
+  }, [fecha]);
 
   useEffect(() => {
     if (datos && !cargando) {
@@ -113,8 +110,13 @@ export default function ChecklistComidas() {
     } else if (noProgramados.some((p) => p.cedula === cedula)) {
       setMensajeEntrada({ tipo: 'advertencia', texto: '⚠️ Esa cédula ya se había registrado en "No programados".' });
     } else {
+      // No estaba en la programación del día. Se avisa fuerte, pero la
+      // entrega SÍ queda registrada (confirmado con la usuaria el 2026-11-28).
       setNoProgramados((anteriores) => [...anteriores, { cedula, nombre: null, area: null, cargando: true, noEncontrada: false }]);
-      setMensajeEntrada({ tipo: 'info', texto: `Cédula ${cedula} no estaba en la lista de esta Bodega — se agregó a "No programados".` });
+      setMensajeEntrada({
+        tipo: 'alerta',
+        texto: `Cédula ${cedula}: esta persona NO está en la programación de hoy. La entrega quedó registrada de todas formas, en la lista de abajo.`,
+      });
 
       try {
         const resp = await fetch(`/api/buscar-persona?cedula=${encodeURIComponent(cedula)}`);
@@ -132,6 +134,13 @@ export default function ChecklistComidas() {
               : p
           )
         );
+        // Ya con el nombre, se repite la alerta diciendo de quién se trata.
+        setMensajeEntrada({
+          tipo: 'alerta',
+          texto: json.encontrada
+            ? `${json.nombre} (${json.area}) NO está en la programación de hoy. La entrega quedó registrada de todas formas.`
+            : `La cédula ${cedula} no existe en el listado maestro y NO está en la programación. La entrega quedó registrada de todas formas.`,
+        });
       } catch (e) {
         setNoProgramados((anteriores) =>
           anteriores.map((p) => (p.cedula === cedula ? { ...p, cargando: false, noEncontrada: true } : p))
@@ -146,6 +155,10 @@ export default function ChecklistComidas() {
   const esperados = datos ? datos.esperados : [];
   const revisarManual = datos ? datos.revisarManual : [];
   const totalEsperados = esperados.length;
+  // Desde el 2026-12-01 la entrega se divide en "algos" (2h a 2h30 de extra)
+  // y "comidas" (más de 2h30), para saber qué le toca a cada quien.
+  const totalAlgos = esperados.filter((p) => p.tipoAlimentacion === 'algo').length;
+  const totalComidas = totalEsperados - totalAlgos;
   const reclamadosEsperados = esperados.filter((p) => reclamados.has(p.cedula)).length;
   const faltanPorReclamar = esperados.filter((p) => !reclamados.has(p.cedula));
 
@@ -154,27 +167,18 @@ export default function ChecklistComidas() {
     <EncabezadoGlovanze />
     <main style={estilos.contenedor}>
       <h1 style={estilos.titulo}>Programaciones Extiblu</h1>
-      <p style={estilos.subtitulo}>Checklist de entrega de comidas</p>
+      <p style={estilos.subtitulo}>
+        Checklist de entrega · todas las bodegas juntas
+        {totalEsperados > 0 ? ` · ${totalAlgos} algos y ${totalComidas} comidas` : ''}
+      </p>
 
       <div style={estilos.filaSelectores}>
         <div>
           <label style={estilos.etiqueta}>Fecha</label>
           <input style={estilos.input} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
         </div>
-        <div>
-          <label style={estilos.etiqueta}>Bodega</label>
-          <select style={estilos.input} value={bodega} onChange={(e) => setBodega(e.target.value)}>
-            <option value="">Selecciona...</option>
-            {BODEGAS.map((b) => (
-              <option key={b} value={b}>
-                {b}
-              </option>
-            ))}
-          </select>
-        </div>
       </div>
 
-      {!bodega && <p style={estilos.textoSecundario}>Selecciona una Bodega para ver la lista de entrega.</p>}
       {cargando && <p>Cargando...</p>}
       {error && <div style={{ ...estilos.aviso, ...estilos.avisoError }}>⚠️ {error}</div>}
 
@@ -213,11 +217,16 @@ export default function ChecklistComidas() {
                 ...estilos.aviso,
                 ...(mensajeEntrada.tipo === 'exito'
                   ? estilos.avisoExito
+                  : mensajeEntrada.tipo === 'alerta'
+                  ? estilos.avisoAlerta
                   : mensajeEntrada.tipo === 'advertencia'
                   ? estilos.avisoAdvertencia
                   : estilos.avisoInfo),
               }}
             >
+              {mensajeEntrada.tipo === 'alerta' && (
+                <div style={estilos.tituloAlerta}>🔴 No estaba en la programación</div>
+              )}
               {mensajeEntrada.texto}
             </div>
           )}
@@ -246,7 +255,7 @@ export default function ChecklistComidas() {
             Se tachan solas al escribir la cédula arriba. También puedes tocar un nombre para marcarlo manualmente.
           </p>
           {totalEsperados === 0 ? (
-            <p style={estilos.textoSecundario}>Nadie tiene alimentación esperada en esta Bodega para este día.</p>
+            <p style={estilos.textoSecundario}>Nadie tiene alimentación esperada para este día.</p>
           ) : (
             <ul style={estilos.listaChecklist}>
               {esperados.map((p) => (
@@ -260,6 +269,14 @@ export default function ChecklistComidas() {
                     />
                     <span style={reclamados.has(p.cedula) ? estilos.textoReclamado : {}}>
                       {p.nombre} — {p.area}
+                      <span
+                        style={
+                          p.tipoAlimentacion === 'algo' ? estilos.etiquetaAlgo : estilos.etiquetaComida
+                        }
+                      >
+                        {p.tipoAlimentacion === 'algo' ? '🥪 Algo' : '🍱 Comida'}
+                      </span>
+                      {p.bodega ? <span style={estilos.etiquetaBodega}>{p.bodega}</span> : null}
                     </span>
                   </label>
                 </li>
@@ -281,7 +298,8 @@ export default function ChecklistComidas() {
                         style={estilos.checkbox}
                       />
                       <span style={reclamados.has(p.cedula) ? estilos.textoReclamado : {}}>
-                        {p.nombre} — {p.area} ({p.motivo})
+                        {p.nombre} — {p.area}
+                        {p.bodega ? <span style={estilos.etiquetaBodega}>{p.bodega}</span> : null} ({p.motivo})
                       </span>
                     </label>
                   </li>
@@ -292,7 +310,7 @@ export default function ChecklistComidas() {
 
           {noProgramados.length > 0 && (
             <>
-              <h2 style={estilos.h2}>No programados (se entregó comida sin estar en esta lista)</h2>
+              <h2 style={estilos.h2}>🔴 No programados — se les entregó comida igual</h2>
               <ul style={estilos.listaChecklist}>
                 {noProgramados.map((p) => (
                   <li key={p.cedula} style={estilos.itemChecklist}>
@@ -337,6 +355,51 @@ const estilos = {
   avisoExito: { background: '#e6f4ea', color: '#1e7e34' },
   avisoError: { background: '#fdecea', color: '#b3261e' },
   avisoAdvertencia: { background: '#fff4e5', color: '#9a5b00' },
+  // Alerta fuerte: la persona no estaba en la programación. Tiene que saltar
+  // a la vista, pero la entrega igual queda registrada.
+  avisoAlerta: {
+    background: '#fdecea',
+    color: '#b3261e',
+    border: '2px solid #b3261e',
+    fontSize: 15,
+    padding: 14,
+  },
+  tituloAlerta: { fontWeight: 700, marginBottom: 4 },
+  // La Bodega ya no separa la lista: queda como dato al lado del nombre.
+  etiquetaBodega: {
+    display: 'inline-block',
+    fontSize: 12,
+    background: '#eceff1',
+    color: '#455a64',
+    borderRadius: 10,
+    padding: '1px 8px',
+    marginLeft: 6,
+    whiteSpace: 'nowrap',
+  },
+  etiquetaAlgo: {
+    display: 'inline-block',
+    fontSize: 12,
+    fontWeight: 600,
+    background: '#fff3e0',
+    color: '#8a4b00',
+    border: '1px solid #f0b26b',
+    borderRadius: 10,
+    padding: '1px 8px',
+    marginLeft: 6,
+    whiteSpace: 'nowrap',
+  },
+  etiquetaComida: {
+    display: 'inline-block',
+    fontSize: 12,
+    fontWeight: 600,
+    background: '#e6f4ea',
+    color: '#0b6b33',
+    border: '1px solid #8bc6a2',
+    borderRadius: 10,
+    padding: '1px 8px',
+    marginLeft: 6,
+    whiteSpace: 'nowrap',
+  },
   avisoInfo: { background: '#e8f0fe', color: '#1a53a8' },
   listaChecklist: { listStyle: 'none', padding: 0, margin: 0 },
   itemChecklist: { padding: '10px 4px', borderBottom: '1px solid #eee' },
