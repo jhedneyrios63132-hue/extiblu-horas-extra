@@ -110,6 +110,11 @@ export default function Administrador() {
 
   // Buscador dentro de la lista de faltantes.
   const [filtroFaltantes, setFiltroFaltantes] = useState('');
+  // Filtros de la tabla de Programados (pedido de la usuaria el 2026-12-07):
+  // buscar a una persona sin recorrer la tabla, y poder dejar a la vista solo
+  // a los que sí vienen.
+  const [filtroProgramados, setFiltroProgramados] = useState('');
+  const [verProgramados, setVerProgramados] = useState('TODOS');
 
   // Edición de un registro ya existente (solo desde esta pantalla).
   const [editando, setEditando] = useState(null); // cédula de la persona que se está editando, o null
@@ -339,6 +344,25 @@ export default function Administrador() {
     } catch (e) {
       return '15:00';
     }
+  })();
+
+  // Programados que quedan a la vista según el buscador y el selector de
+  // "Ver". Quien está en turno sabatino siempre cuenta como que sí viene.
+  const programadosVisibles = (() => {
+    if (!datos) return [];
+    const texto = quitarTildes(filtroProgramados.trim());
+    const soloDigitos = filtroProgramados.replace(/\D/g, '');
+
+    return datos.programados.filter((p) => {
+      const viene = p.esTurnoSabado || (p.asiste || '').trim().toLowerCase().startsWith('s');
+      if (verProgramados === 'VIENEN' && !viene) return false;
+      if (verProgramados === 'NO_VIENEN' && viene) return false;
+      if (!texto) return true;
+      return (
+        quitarTildes(p.nombre).includes(texto) ||
+        (soloDigitos !== '' && p.cedula.includes(soloDigitos))
+      );
+    });
   })();
 
   // Faltantes agrupados por área, ordenados por nombre y filtrados por el
@@ -722,6 +746,41 @@ export default function Administrador() {
                 Para corregir el registro de alguien (Bodega, Asiste, Hora de salida), usa "Editar" — esto solo lo
                 puede hacer un administrador, no la persona misma.
               </p>
+
+              <div style={estilos.filaFiltrosTabla}>
+                <input
+                  style={{ ...estilos.input, flex: '1 1 260px' }}
+                  type="text"
+                  placeholder="Buscar por nombre o cédula"
+                  value={filtroProgramados}
+                  onChange={(e) => setFiltroProgramados(e.target.value)}
+                />
+                <select
+                  style={estilos.input}
+                  value={verProgramados}
+                  onChange={(e) => setVerProgramados(e.target.value)}
+                >
+                  <option value="TODOS">Ver todos</option>
+                  <option value="VIENEN">Solo los que sí vienen</option>
+                  <option value="NO_VIENEN">Solo los que no vienen</option>
+                </select>
+                {(filtroProgramados || verProgramados !== 'TODOS') && (
+                  <button
+                    type="button"
+                    style={estilos.botonLimpiar}
+                    onClick={() => {
+                      setFiltroProgramados('');
+                      setVerProgramados('TODOS');
+                    }}
+                  >
+                    Quitar filtros
+                  </button>
+                )}
+              </div>
+              <p style={estilos.textoSecundario}>
+                Mostrando {programadosVisibles.length} de {datos.programados.length}.
+              </p>
+
               {errorAsistencia && <div style={{ ...estilos.aviso, ...estilos.avisoError }}>⚠️ {errorAsistencia}</div>}
               <div style={{ overflowX: 'auto' }}>
                 <table style={estilos.tabla}>
@@ -739,7 +798,7 @@ export default function Administrador() {
                     </tr>
                   </thead>
                   <tbody>
-                    {datos.programados.map((p) => (
+                    {programadosVisibles.map((p) => (
                       <Fragment key={p.cedula}>
                         <tr>
                           <td style={estilos.td}>{p.nombre}</td>
@@ -1006,6 +1065,14 @@ const estilos = {
   },
   bloqueHorarios: { marginTop: 10 },
   lineaHorario: { fontSize: 14, color: '#333', margin: '4px 0' },
+  filaFiltrosTabla: {
+    display: 'flex',
+    gap: 8,
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    marginTop: 8,
+    marginBottom: 4,
+  },
   bloqueFaltantes: { marginTop: 16 },
   tituloBloqueFaltantes: { fontSize: 14, margin: '0 0 4px', color: '#333' },
   desplegable: {
